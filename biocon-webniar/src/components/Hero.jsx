@@ -14,9 +14,9 @@ const Hero = () => {
         <div className="hero-content">
 
           <div className="hero-date-location">
-            <div className="hero-month">Sep</div>
+            <div className="hero-month">Oct</div>
             <div className="hero-date-details">
-              <span className="hero-date-line">10 | 2026</span>
+              <span className="hero-date-line">9 | 2026</span>
               <span className="hero-location-line">Virtual</span>
             </div>
           </div>
@@ -29,7 +29,7 @@ const Hero = () => {
             World Biotechnology Summit
           </h2>
 
-          <CountdownTimer targetDate="2026-09-10T09:00:00" />
+          <CountdownTimer targetDate="2026-10-09T09:00:00" />
 
         </div>
       </div>

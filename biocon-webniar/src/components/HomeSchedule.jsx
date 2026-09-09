@@ -36,7 +36,7 @@ const HomeSchedule = () => {
         <div className="schedule-tabs-container">
           <div className="schedule-tabs">
             <div className="tab-btn active" style={{ cursor: 'default', pointerEvents: 'none' }}>
-              <span className="tab-date" style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>10<sup>th</sup> Sep 2026</span>
+              <span className="tab-date" style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>9<sup>th</sup> Oct 2026</span>
             </div>
           </div>
         </div>

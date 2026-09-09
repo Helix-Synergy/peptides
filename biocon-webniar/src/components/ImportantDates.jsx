@@ -7,8 +7,8 @@ const ImportantDates = () => {
     { event: "Early Bird Registration", date: "July 15, 2026", passed: true },
     { event: "Abstract Submission Deadline", date: "August 15, 2026", passed: true },
     { event: "Acceptance Notification", date: "August 25, 2026", passed: false },
-    { event: "Final Registration Deadline", date: "September 5, 2026", passed: false },
-    { event: "Virtual Conference", date: "September 10, 2026", passed: false }
+    { event: "Final Registration Deadline", date: "October 4, 2026", passed: false },
+    { event: "Virtual Conference", date: "October 9, 2026", passed: false }
   ];
 
   return (

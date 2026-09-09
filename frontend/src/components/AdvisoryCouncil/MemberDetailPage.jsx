@@ -35,7 +35,9 @@ const MemberDetailPage = () => {
           <img
             src={member.image}
             alt={member.name}
-            className="w-64 h-64 rounded-full object-cover shadow-lg border-4 border-amber-500 mb-6"
+            className={`w-64 h-64 rounded-full object-cover shadow-lg border-4 border-amber-500 mb-6 ${
+              member.name === 'Dr. Anjaiah' ? 'object-top' : ''
+            }`}
           />
           <h1 className="text-3xl font-bold text-amber-600">{member.name}</h1>
           <h2 className="text-lg font-medium text-gray-600">{member.role}</h2>

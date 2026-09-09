@@ -22,7 +22,7 @@ import shivakrishna from "../../assets/images/advisory/shivakrishna.webp";
 import thomas from "../../assets/images/advisory/thomas.webp";
 import Sunitha from "../../assets/images/advisory/sunithaGaru.webp";
 import StrategyBanner from '../../assets/images/strategyBanner.webp';
-import anjaiah from "../../assets/images/advisory/Dr.Anjaiah.jpg";
+import anjaiah from "../../assets/images/advisory/Dr. Anjaiah.webp";
 import jaganmohan from "../../assets/images/advisory/jaganmohan.jpg";
 
 const advisoryContentData = {
@@ -673,7 +673,9 @@ const AdvisoryContentDisplay = ({ pageType }) => {
                               `https://placehold.co/100x100/444/FFF?text=${member.name}`
                             }
                             alt={member.name}
-                            className="w-36 h-36 p-4 rounded-full object-cover mb-4 shadow-lg"
+                            className={`w-36 h-36 p-4 rounded-full object-cover mb-4 shadow-lg ${
+                              member.name === 'Dr. Anjaiah' ? 'object-top' : ''
+                            }`}
                           />
                           <h4 className="text-lg font-bold text-peptides-color-brown mb-1">
                             {member.name}

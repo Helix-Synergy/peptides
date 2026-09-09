@@ -21,6 +21,7 @@ const ContactSection = lazy(() => import("./components/ContactSection/ContactSec
 const CollaborationSection = lazy(() => import("./sections/CollaborationSection"));
 const HomeContactSection = lazy(() => import("./sections/HomeContactSection"));
 const ActivitiesBenefitsPage = lazy(() => import("./components/AdvisoryCouncil/ActivitiesBenefitsPage"));
+const ServiceDetailPage = lazy(() => import("./pages/ServiceDetailPage"));
 
 // Components for Panel of Experts (POE)
 const AboutAdvisoryBoard = lazy(() => import("./components/AdvisoryCouncil/AboutAdvisoryBoard"));
@@ -116,6 +117,7 @@ function App() {
             <Route path="/about-us" element={<AboutUs />} />
             <Route path="/contact" element={<ContactSection />} />
             <Route path="/gallery" element={<Gallery />} />
+            <Route path="/service/:id" element={<ServiceDetailPage />} />
             <Route
               path="/contact/register-student"
               element={<ContactSection />}

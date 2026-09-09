@@ -101,7 +101,7 @@ export const generateReceiptPDF = async (formData, paymentId, amount, returnBase
       head: [['Description', 'Category', 'Qty', 'Rate', 'Amount']],
       body: [
         ['World Biotechnology Summit', formData.category || 'Participant', '01', `${amount}/-`, `${amount}/-`],
-        ['Date & Venue: Sep 10, 2026 (Virtual)', '', '', '', '']
+        ['Date & Venue: Oct 9, 2026 (Virtual)', '', '', '', '']
       ],
       headStyles: {
         fontStyle: 'bold',

@@ -25,6 +25,7 @@ const buzzVisitorRoute = require('./routes/buzzVisitorRoute');
 const bioconVisitorRoute = require('./routes/bioconVisitorRoute');
 const pharmameetVisitorRoute = require('./routes/pharmameetVisitorRoute');
 const genaiVisitorRoute = require('./routes/genaiVisitorRoute');
+const dynamicServicesRoute = require('./routes/dynamicServices');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -61,6 +62,7 @@ app.use('/api/buzz-visitors', buzzVisitorRoute);
 app.use('/api/biocon-visitors', bioconVisitorRoute);
 app.use('/api/pharmameet-visitors', pharmameetVisitorRoute);
 app.use('/api/genai-visitors', genaiVisitorRoute);
+app.use('/api/dynamic-services', dynamicServicesRoute);
 app.use('/api', collaborateRoute);
 app.get("/", (req, res) => res.send("Backend is alive!"));
 
