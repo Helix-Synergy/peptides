@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const requireAdmin = require('../middleware/requireAdmin');
 const multer = require('multer');
 const path = require('path');
 const { AbstractSubmission } = require('../models/FormSchemas');
@@ -21,12 +22,17 @@ const storage = multer.diskStorage({
 });
 
 const upload = multer({
-    storage: storage,
-    limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+    storage,
+    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+        if (path.extname(file.originalname || '').toLowerCase() === '.pdf' &&
+            file.mimetype === 'application/pdf') return cb(null, true);
+        return cb(new Error('Only PDF abstracts are accepted'));
+    }
 });
 
 // GET all abstracts (optionally filter by source)
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
     try {
         const { source } = req.query;
         let query = {};
