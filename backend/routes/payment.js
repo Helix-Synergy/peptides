@@ -2,7 +2,8 @@ const express = require('express');
 const router = express.Router();
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
-const { Student, Faculty, WebinarRegistration } = require('../models/FormSchemas'); // Import models to update status if needed
+const { Student, Faculty, WebinarRegistration } = require('../models/FormSchemas');
+const requireAdmin = require('../middleware/requireAdmin');
 
 // Initialize Razorpay
 const razorpay = new Razorpay({
@@ -13,16 +14,22 @@ const razorpay = new Razorpay({
 // 1. Create Order
 router.post('/create-order', async (req, res) => {
     try {
-        const { amount, currency = 'INR', receipt } = req.body;
-
-        if (!amount) {
-            return res.status(400).json({ message: 'Amount is required' });
+        const { amount, currency = 'INR', receipt } = req.body || {};
+        const amountValue = Number(amount);
+        const maximum = currency === 'USD' ? 10000 : 1000000;
+        if (!['INR', 'USD'].includes(currency) ||
+            !Number.isFinite(amountValue) || amountValue < 1 || amountValue > maximum) {
+            return res.status(400).json({ message: 'Provide a valid INR or USD payment amount within the configured limit' });
+        }
+        const amountMinor = Math.round(amountValue * 100);
+        if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+            return res.status(400).json({ message: 'Invalid payment amount' });
         }
 
         const options = {
-            amount: amount * 100, // Amount in paise
+            amount: amountMinor,
             currency,
-            receipt,
+            ...(typeof receipt === 'string' && receipt.length <= 40 ? { receipt } : {}),
         };
 
         const order = await razorpay.orders.create(options);
@@ -40,58 +47,87 @@ router.post('/create-order', async (req, res) => {
 // 2. Verify Payment
 router.post('/verify-payment', async (req, res) => {
     try {
-        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, recordId, type } = req.body;
-
-        if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-            return res.status(400).json({ message: 'Missing payment details' });
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, recordId, type } = req.body || {};
+        if (!razorpay_order_id || !razorpay_payment_id ||
+            typeof razorpay_signature !== 'string' || !process.env.RAZORPAY_KEY_SECRET) {
+            return res.status(400).json({ message: 'Missing payment verification details' });
         }
 
-        // Generate signature to verify
-        const body = razorpay_order_id + "|" + razorpay_payment_id;
-        const expectedSignature = crypto
-            .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-            .update(body.toString())
-            .digest('hex');
+        const expected = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+            .update(razorpay_order_id + '|' + razorpay_payment_id)
+            .digest();
+        const supplied = Buffer.from(razorpay_signature, 'hex');
+        if (supplied.length !== expected.length || !crypto.timingSafeEqual(expected, supplied)) {
+            return res.status(400).json({ success: false, message: 'Invalid signature' });
+        }
 
-        if (expectedSignature === razorpay_signature) {
-            // Payment Verification Successful
+        // Confirm payment capture, amount and currency directly with Razorpay.
+        const [order, payment] = await Promise.all([
+            razorpay.orders.fetch(razorpay_order_id),
+            razorpay.payments.fetch(razorpay_payment_id)
+        ]);
+        if (payment.order_id !== razorpay_order_id ||
+            payment.status !== 'captured' ||
+            payment.amount !== order.amount ||
+            payment.currency !== order.currency) {
+            return res.status(400).json({ success: false, message: 'Payment is not captured or does not match the order' });
+        }
 
-            // Update the registration form status
-            if (recordId) {
-                let Model;
-                if (type === 'faculty' || type === 'Faculty') {
-                    Model = Faculty;
-                } else if (type === 'webinar' || type === 'Webinar') {
-                    Model = WebinarRegistration;
-                } else {
-                    Model = Student;
-                }
-                
-                const record = await Model.findById(recordId);
-                
-                if (record) {
-                    record.payment_status = 'Paid';
-                    record.razorpay_payment_id = razorpay_payment_id;
-                    record.razorpay_order_id = razorpay_order_id;
-                    await record.save();
-                    console.log(`✅ Payment verified and record ${recordId} updated to Paid.`);
-                }
+        if (recordId) {
+            const normalizedType = String(type || '').toLowerCase();
+            if (!['student', 'faculty', 'webinar'].includes(normalizedType)) {
+                return res.status(400).json({ message: 'A valid registration type is required' });
+            }
+            const Model = normalizedType === 'faculty' ? Faculty :
+                normalizedType === 'webinar' ? WebinarRegistration : Student;
+
+            // Prevent reuse of a captured payment on a different registration.
+            const alreadyUsed = await Promise.all([
+                Student.exists({ razorpay_payment_id }),
+                Faculty.exists({ razorpay_payment_id }),
+                WebinarRegistration.exists({ razorpay_payment_id })
+            ]);
+            if (alreadyUsed.some(Boolean)) {
+                return res.status(409).json({ message: 'This payment has already been applied to a registration' });
             }
 
-            res.json({
-                success: true,
-                message: 'Payment verified successfully',
-                data: {
-                    razorpay_order_id,
-                    razorpay_payment_id
-                }
-            });
-        } else {
-            res.status(400).json({ success: false, message: 'Invalid signature' });
+            const record = await Model.findById(recordId);
+            if (!record) return res.status(404).json({ message: 'Registration record not found' });
+            if (record.payment_status === 'Paid') {
+                return res.status(409).json({ message: 'Registration is already marked as paid' });
+            }
+            if (record.amount !== undefined && record.amount !== null &&
+                Number.isFinite(Number(record.amount)) &&
+                Math.round(Number(record.amount) * 100) !== payment.amount) {
+                return res.status(400).json({ message: 'Captured amount does not match the registration amount' });
+            }
+            if (record.razorpay_order_id && record.razorpay_order_id !== razorpay_order_id) {
+                return res.status(400).json({ message: 'Payment order does not match the registration' });
+            }
+
+            record.payment_status = 'Paid';
+            record.razorpay_payment_id = razorpay_payment_id;
+            record.razorpay_order_id = razorpay_order_id;
+            if (record.amount === undefined || record.amount === null) {
+                record.amount = payment.amount / 100;
+            }
+            await record.save();
         }
+
+        return res.json({
+            success: true,
+            message: 'Payment verified successfully',
+            data: {
+                razorpay_order_id,
+                razorpay_payment_id,
+                amount: payment.amount,
+                currency: payment.currency,
+                status: payment.status
+            }
+        });
     } catch (error) {
-        console.error('Error verifying payment:', error);
-        res.status(500).json({ message: 'Verification failed', error: error.message });
+        console.error('Error verifying payment:', error.message);
+        return res.status(500).json({ message: 'Payment verification failed' });
     }
 });
 
@@ -101,20 +137,25 @@ const { paymentReceiptTemplate } = require('../utils/emailTemplates'); // Import
 // ... (existing imports)
 
 // 4. Create Payment Link (Admin initiated)
-router.post('/create-payment-link', async (req, res) => {
+router.post('/create-payment-link', requireAdmin, async (req, res) => {
     try {
-        const { type, formData, amount, source } = req.body; // type: 'student' or 'faculty'
-
-        if (!amount || !formData || !formData.email) {
-            return res.status(400).json({ message: 'Missing required fields' });
+        const { type, formData, amount, source } = req.body || {};
+        const normalizedType = String(type || '').toLowerCase();
+        const amountValue = Number(amount);
+        const email = typeof formData?.email === 'string' ? formData.email.trim().toLowerCase() : '';
+        if (!['student', 'faculty'].includes(normalizedType) ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            !Number.isFinite(amountValue) || amountValue < 1 || amountValue > 1000000) {
+            return res.status(400).json({ message: 'Valid type, email and amount are required' });
         }
 
-        const Model = type === 'student' ? Student : Faculty;
+        const Model = normalizedType === 'student' ? Student : Faculty;
 
         // 1. Create Record in DB
         const newRecord = new Model({
             ...formData,
-            amount,
+            email,
+            amount: amountValue,
             payment_status: 'PendingLink',
             source: source || 'Peptides'
         });
@@ -122,7 +163,7 @@ router.post('/create-payment-link', async (req, res) => {
 
         // 2. Create Razorpay Payment Link
         const linkOptions = {
-            amount: amount * 100,
+            amount: Math.round(amountValue * 100),
             currency: "INR",
             accept_partial: false,
             description: `Registration Fee for ${type}`,
@@ -176,7 +217,7 @@ router.post('/create-payment-link', async (req, res) => {
 });
 
 // 5. Sync Payment Status (Admin initiated)
-router.post('/sync-payment-status', async (req, res) => {
+router.post('/sync-payment-status', requireAdmin, async (req, res) => {
     try {
         const { paymentLinkId, type } = req.body;
 
@@ -241,7 +282,7 @@ router.post('/sync-payment-status', async (req, res) => {
 
 // 3. Get All Payments (For Admin) - Keeping existing logic but ensuring we see PendingLink too
 // fetching from Students and Faculty collections where paymentStatus is Paid or exists
-router.get('/all', async (req, res) => {
+router.get('/all', requireAdmin, async (req, res) => {
     try {
         // Fetch Students with payments or links
         const students = await Student.find({
@@ -283,77 +324,74 @@ router.get('/all', async (req, res) => {
 // 6. Razorpay Webhook Endpoint (For Production Automation)
 router.post('/webhook', async (req, res) => {
     try {
-        const secret = process.env.RAZORPAY_WEBHOOK_SECRET || 'your_webhook_secret';
-        // Note: In production, strictly set RAZORPAY_WEBHOOK_SECRET in .env
-
-        const shasum = crypto.createHmac('sha256', secret);
-        // CRITICAL: Use rawBody if available (from server.js middleware) to ensure exact match
-        // Fallback to JSON.stringify only if rawBody is missing
-        const dataToVerify = req.rawBody ? req.rawBody : JSON.stringify(req.body);
-
-        shasum.update(dataToVerify);
-        const digest = shasum.digest('hex');
-
-        // Signature Validation
-        if (digest !== req.headers['x-razorpay-signature']) {
-            console.warn('Webhook signature mismatch!');
-            // In production, this mismatch is fatal.
-            if (process.env.NODE_ENV === 'production') {
-                return res.status(400).json({ message: 'Invalid signature' });
-            }
+        const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+        const signature = req.headers['x-razorpay-signature'];
+        if (!secret) {
+            console.error('RAZORPAY_WEBHOOK_SECRET is not configured');
+            return res.status(503).json({ message: 'Webhook verification is not configured' });
+        }
+        if (!Buffer.isBuffer(req.rawBody) || typeof signature !== 'string') {
+            return res.status(400).json({ message: 'Raw webhook body and signature are required' });
         }
 
-        const event = req.body.event;
-        const payload = req.body.payload;
+        const expected = crypto.createHmac('sha256', secret).update(req.rawBody).digest();
+        const supplied = Buffer.from(signature, 'hex');
+        if (supplied.length !== expected.length || !crypto.timingSafeEqual(expected, supplied)) {
+            return res.status(400).json({ message: 'Invalid webhook signature' });
+        }
 
+        const event = req.body?.event;
+        const payload = req.body?.payload;
         if (event === 'payment_link.paid') {
-            const paymentLink = payload.payment_link.entity;
-            const linkId = paymentLink.id; // This corresponds to our razorpay_order_id
+            const paymentLink = payload?.payment_link?.entity;
+            const linkId = paymentLink?.id;
+            const normalizedType = String(paymentLink?.notes?.type || '').toLowerCase();
+            if (!linkId || !['student', 'faculty', 'webinar'].includes(normalizedType)) {
+                return res.status(200).json({ status: 'ignored', message: 'Unrecognized payment-link metadata' });
+            }
 
-            // We need to determine type. We stored it in notes!
-            const type = paymentLink.notes ? paymentLink.notes.type : null;
+            const Model = normalizedType === 'student' ? Student :
+                normalizedType === 'faculty' ? Faculty : WebinarRegistration;
+            const record = await Model.findOne({ razorpay_order_id: linkId });
+            if (!record) {
+                console.error('No matching registration for payment link:', linkId);
+                return res.status(200).json({ status: 'unmatched' });
+            }
 
-            if (type) {
-                const Model = (type === 'student' || type === 'Student') ? Student : Faculty;
-                const record = await Model.findOne({ razorpay_order_id: linkId });
+            const expectedAmount = Math.round(Number(record.amount) * 100);
+            if (!Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 ||
+                Number(paymentLink.amount_paid) !== expectedAmount) {
+                return res.status(400).json({ message: 'Paid amount does not match the registration amount' });
+            }
 
-                if (record && record.payment_status !== 'Paid') {
-                    record.payment_status = 'Paid';
-                    // paymentLink entity has an array of payments or reference to the latest payment
-                    // but broadly we just need to mark it paid. 
-                    // We can try to get the payment ID from the payload details if available
-                    // payload.payment_link.entity does not always have payment_id directly, 
-                    // but the event might be accompanied by payment.captured
-                    // For simplicity, we mark Paid. 
-                    // If we want exact payment ID, we might need to fetch it or look at 'payment' entity in payload if sent.
+            if (record.payment_status !== 'Paid') {
+                record.payment_status = 'Paid';
+                record.razorpay_payment_id = payload?.payment?.entity?.id || record.razorpay_payment_id;
+                await record.save();
 
-                    await record.save();
-
-                    // Send Receipt Email
-                    const receiptData = {
-                        invoiceNo: `PKP${Date.now().toString().slice(-6)}`,
-                        date: new Date().toLocaleDateString('en-IN'),
-                        recipientName: `${record.firstName} ${record.lastName}`,
-                        recipientAddress: record.address || '',
-                        itemDescription: `Registration Fee for ${type}`,
-                        amount: record.amount,
-                        paymentId: payload.payment?.entity?.id || linkId, // Try to get actual payment ID if available in payload
-                        record: record
-                    };
-
+                const receiptData = {
+                    invoiceNo: 'PKP' + Date.now().toString().slice(-6),
+                    date: new Date().toLocaleDateString('en-IN'),
+                    recipientName: `${record.firstName || ''} ${record.lastName || ''}`.trim(),
+                    recipientAddress: record.address || '',
+                    itemDescription: `Registration Fee for ${normalizedType}`,
+                    amount: record.amount,
+                    paymentId: record.razorpay_payment_id || linkId,
+                    record
+                };
+                try {
                     const emailContent = paymentReceiptTemplate(receiptData);
-                    await sendEmail(record.email, "Payment Receipt - Peptides Knowledge Park", emailContent);
-                    console.log(`Webhook: Payment marked paid for ${type} ${record._id}`);
+                    await sendEmail(record.email, 'Payment Receipt - Peptides Knowledge Park', emailContent);
+                } catch (emailError) {
+                    console.error('Receipt email failed:', emailError.message);
                 }
             }
         }
 
-        res.json({ status: 'ok' });
-
+        return res.status(200).json({ status: 'ok' });
     } catch (error) {
-        console.error('Webhook Error:', error);
-        // Always return 200 to Razorpay to prevent retries on logic errors
-        res.status(200).json({ status: 'error', message: error.message });
+        console.error('Webhook processing failed:', error.message);
+        return res.status(500).json({ message: 'Webhook processing failed' });
     }
 });
 
