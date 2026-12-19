@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const requireAdmin = require('../middleware/requireAdmin');
 const multer = require('multer');
 const path = require('path');
 const DynamicService = require('../models/DynamicService');
@@ -40,7 +41,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST a new service
-router.post('/', upload.single('mediaFile'), async (req, res) => {
+router.post('/', requireAdmin, upload.single('mediaFile'), async (req, res) => {
     try {
         const { title, summary, detailedContent, mediaType } = req.body;
         
@@ -65,7 +66,7 @@ router.post('/', upload.single('mediaFile'), async (req, res) => {
 });
 
 // DELETE a service
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAdmin, async (req, res) => {
     try {
         const service = await DynamicService.findByIdAndDelete(req.params.id);
         if (!service) {
