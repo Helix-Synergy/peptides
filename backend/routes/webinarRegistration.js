@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const requireAdmin = require('../middleware/requireAdmin');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -101,7 +102,7 @@ router.post('/pending', async (req, res) => {
 });
 
 // GET a specific webinar registration by ID
-router.get('/:id', async (req, res) => {
+router.get('/:id', requireAdmin, async (req, res) => {
     try {
         const registration = await WebinarRegistration.findById(req.params.id);
         if (!registration) {
@@ -116,7 +117,7 @@ router.get('/:id', async (req, res) => {
 
 
 // GET all webinar registrations
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
     try {
         const { source } = req.query;
         let query = {};
@@ -134,7 +135,7 @@ router.get('/', async (req, res) => {
 
 
 
-router.post('/send-pdf-receipt', async (req, res) => {
+router.post('/send-pdf-receipt', requireAdmin, async (req, res) => {
     try {
         const { email, pdfBase64, paymentId, webinarName = 'Smart Materials Webinar' } = req.body;
         
