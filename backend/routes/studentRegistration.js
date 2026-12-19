@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const requireAdmin = require('../middleware/requireAdmin');
 const multer = require('multer');
 const { sendEmail } = require('../utils/emailSender');
 const { ownerTemplate, confirmationTemplate } = require('../utils/emailTemplates');
@@ -17,9 +18,20 @@ const storage = multer.diskStorage({
     }
 });
 
-const upload = multer({ storage: storage });
+const upload = multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+        const ext = path.extname(file.originalname || '').toLowerCase();
+        const valid = (ext === '.jpg' || ext === '.jpeg') && file.mimetype === 'image/jpeg' ||
+            ext === '.png' && file.mimetype === 'image/png' ||
+            ext === '.webp' && file.mimetype === 'image/webp';
+        if (valid) return cb(null, true);
+        return cb(new Error('Payment screenshot must be JPEG, PNG or WebP (max 5 MB)'));
+    }
+});
 
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
     try {
         const query = req.query.source === 'Peptides'
             ? { $or: [{ source: 'Peptides' }, { source: { $exists: false } }] }

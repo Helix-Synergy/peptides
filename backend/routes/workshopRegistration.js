@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const requireAdmin = require('../middleware/requireAdmin');
 const { WorkshopRegistration } = require('../models/FormSchemas');
 const exceljs = require('exceljs');
 
@@ -27,7 +28,7 @@ router.post('/', async (req, res) => {
 });
 
 // GET: Fetch all registrations (for admin dashboard)
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
     try {
         const { source } = req.query;
         let query = {};
@@ -44,7 +45,7 @@ router.get('/', async (req, res) => {
 });
 
 // GET: Export registrations to Excel
-router.get('/export', async (req, res) => {
+router.get('/export', requireAdmin, async (req, res) => {
     try {
         const { source } = req.query;
         let query = {};

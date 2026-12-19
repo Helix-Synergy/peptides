@@ -1,10 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { GoogleGenAI } from "@google/genai";
-
-const ai = new GoogleGenAI({ apiKey: "AIzaSyAbGFemPZeVnKCD_CW0UPw43_2tjEPI2_U" });
-
-const initialContext = `You are a helpful assistant for the Peptides website. Answer questions about the website, its services, and general information in a friendly, concise way. Always reply in the same language as the user's question.`;
-
+const API_URL = process.env.REACT_APP_API_URL || '';
 const Chatbot = ({ position = 'right' }) => {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([
@@ -25,19 +20,21 @@ const Chatbot = ({ position = 'right' }) => {
     setInput('');
     setLoading(true);
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: [
-          { role: "user", parts: [{ text: initialContext }] },
-          { role: "user", parts: [{ text: input }] }
-        ]
+      const endpoint = (API_URL ? API_URL.replace(/\/$/, '') : '') + '/api/chatbot';
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: input })
       });
-      const botText = response.text || 'Sorry, I could not get an answer.';
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Chatbot request failed');
+      const botText = result.answer || 'Sorry, I could not get an answer.';
       setMessages((msgs) => [...msgs, { role: 'bot', text: botText }]);
     } catch (err) {
-      setMessages((msgs) => [...msgs, { role: 'bot', text: 'Error connecting to Gemini API.' }]);
+      setMessages((msgs) => [...msgs, { role: 'bot', text: err.message || 'Error connecting to the chatbot service.' }]);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
